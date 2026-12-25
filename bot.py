@@ -265,7 +265,7 @@ class OpsView(discord.ui.View):
 
 class AARModal(discord.ui.Modal, title="تقرير ما بعد العملية (S.A.L.U.T.E)"):
     unit = discord.ui.TextInput(label="الوحدة / الفرع", placeholder="صاعقة / مظلات / استخبارات")
-    summary = discord.ui.TextInput(label="ملخص التنفيذ", style=discord.TextInputStyle.paragraph)
+    summary = discord.ui.TextInput(label="ملخص التنفيذ", style=discord.TextStyle.paragraph)
     outcome = discord.ui.TextInput(label="النتيجة والتقييم", placeholder="ناجحة - ملاحظات...")
 
     async def on_submit(self, interaction: discord.Interaction):

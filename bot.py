@@ -12,38 +12,38 @@ intents.guilds = True
 intents.members = True
 
 
-class TicketClient(discord.Client):
+class ReportClient(discord.Client):
     def __init__(self):
         super().__init__(intents=intents)
         self.tree = app_commands.CommandTree(self)
 
     async def setup_hook(self):
-        self.add_view(TicketPanelView())
-        self.add_view(CloseTicketView())
+        self.add_view(ReportPanelView())
+        self.add_view(CloseReportView())
         guild = discord.Object(id=GUILD_ID)
         self.tree.copy_global_to(guild=guild)
         await self.tree.sync(guild=guild)
 
 
-client = TicketClient()
+client = ReportClient()
 
 
-class CloseTicketView(discord.ui.View):
+class CloseReportView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
     @discord.ui.button(
-        label="إغلاق التذكرة",
+        label="إغلاق البلاغ",
         style=discord.ButtonStyle.danger,
-        custom_id="eaf_close_ticket",
+        custom_id="eaf_close_report",
     )
-    async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("جاري إغلاق التذكرة...", ephemeral=True)
+    async def close_report(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message("جاري إغلاق البلاغ...", ephemeral=True)
         if isinstance(interaction.channel, discord.TextChannel):
-            await interaction.channel.delete(reason=f"Closed by {interaction.user}")
+            await interaction.channel.delete(reason=f"Report closed by {interaction.user}")
 
 
-async def create_ticket_channel(interaction: discord.Interaction, ticket_type: str):
+async def create_report_channel(interaction: discord.Interaction):
     guild = interaction.guild
     if guild is None:
         await interaction.response.send_message("هذا الأمر يعمل داخل السيرفر فقط.", ephemeral=True)
@@ -51,7 +51,7 @@ async def create_ticket_channel(interaction: discord.Interaction, ticket_type: s
 
     category = guild.get_channel(TICKET_CATEGORY_ID)
     if not isinstance(category, discord.CategoryChannel):
-        await interaction.response.send_message("لم يتم العثور على كاتيجوري التذاكر.", ephemeral=True)
+        await interaction.response.send_message("لم يتم العثور على كاتيجوري البلاغات.", ephemeral=True)
         return
 
     overwrites = {
@@ -71,66 +71,50 @@ async def create_ticket_channel(interaction: discord.Interaction, ticket_type: s
                 view_channel=True, send_messages=True, read_message_history=True
             )
 
-    safe_name = f"{ticket_type}-{interaction.user.name}".lower().replace(" ", "-")[:90]
+    safe_name = f"report-{interaction.user.name}".lower().replace(" ", "-")[:90]
     channel = await guild.create_text_channel(
         name=safe_name,
         category=category,
         overwrites=overwrites,
-        topic=f"Ticket by {interaction.user} ({interaction.user.id}) | Type: {ticket_type}",
+        topic=f"Report by {interaction.user} ({interaction.user.id})",
     )
 
     embed = discord.Embed(
-        title=f"تذكرة جديدة — {ticket_type}",
-        description=f"مرحباً {interaction.user.mention}، اكتب تفاصيل طلبك هنا وسيتم الرد عليك من القيادة.",
-        color=discord.Color.dark_gold(),
+        title="بلاغ جديد — Harekat 2",
+        description=f"مرحباً {interaction.user.mention}، اكتب تفاصيل البلاغ والأدلة هنا وسيتم مراجعته من القيادة.",
+        color=discord.Color.red(),
     )
-    await channel.send(content=interaction.user.mention, embed=embed, view=CloseTicketView())
-    await interaction.response.send_message(f"تم إنشاء التذكرة: {channel.mention}", ephemeral=True)
+    await channel.send(content=interaction.user.mention, embed=embed, view=CloseReportView())
+    await interaction.response.send_message(f"تم فتح روم البلاغ: {channel.mention}", ephemeral=True)
 
 
-class TicketPanelView(discord.ui.View):
+class ReportPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
     @discord.ui.button(
-        label="تقديم للانضمام",
-        style=discord.ButtonStyle.success,
-        custom_id="eaf_ticket_apply",
-    )
-    async def apply_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await create_ticket_channel(interaction, "apply")
-
-    @discord.ui.button(
         label="بلاغ",
         style=discord.ButtonStyle.danger,
-        custom_id="eaf_ticket_report",
+        custom_id="eaf_open_report",
     )
-    async def report_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await create_ticket_channel(interaction, "report")
-
-    @discord.ui.button(
-        label="دعم فني",
-        style=discord.ButtonStyle.primary,
-        custom_id="eaf_ticket_support",
-    )
-    async def support_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await create_ticket_channel(interaction, "support")
+    async def open_report(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_report_channel(interaction)
 
 
-@client.tree.command(name="setup_tickets", description="نشر لوحة التذاكر الخاصة بسيرفر حركات 2")
+@client.tree.command(name="setup_reports", description="نشر لوحة البلاغات الخاصة بسيرفر حركات 2")
 @app_commands.default_permissions(administrator=True)
-async def setup_tickets(interaction: discord.Interaction):
+async def setup_reports(interaction: discord.Interaction):
     embed = discord.Embed(
-        title="نظام التذاكر — Harekat 2",
-        description="اختر نوع التذكرة المناسب من الأزرار بالأسفل لفتح روم خاص.",
-        color=discord.Color.gold(),
+        title="نظام البلاغات — Harekat 2",
+        description="اضغط على زر **بلاغ** بالأسفل لفتح روم خاص وإرسال بلاغك.",
+        color=discord.Color.dark_red(),
     )
-    await interaction.response.send_message(embed=embed, view=TicketPanelView())
+    await interaction.response.send_message(embed=embed, view=ReportPanelView())
 
 
 @client.event
 async def on_ready():
-    print(f"Online as {client.user} | Ticket system synced to {GUILD_ID}", flush=True)
+    print(f"Online as {client.user} | Report system synced to {GUILD_ID}", flush=True)
 
 
 if __name__ == "__main__":

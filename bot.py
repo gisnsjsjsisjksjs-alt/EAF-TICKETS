@@ -1,101 +1,139 @@
-import asyncio
 import os
-import re
 import discord
 from discord import app_commands
-from discord.ext import commands
 
+TOKEN = os.getenv("DISCORD_TOKEN")
 GUILD_ID = 1583494247942983753
-GUILD_OBJ = discord.Object(id=GUILD_ID)
-
 TICKET_CATEGORY_ID = 1583494250023231581
 STAFF_ROLE_IDS = [1583565258578989157, 1583586303000182794]
 
 intents = discord.Intents.default()
-bot = commands.Bot(command_prefix="!", intents=intents)
+intents.guilds = True
+intents.members = True
 
 
-def safe_channel_name(prefix: str, username: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_-]", "", username.lower())[:18] or "member"
-    return f"{prefix}-{cleaned}"
+class TicketClient(discord.Client):
+    def __init__(self):
+        super().__init__(intents=intents)
+        self.tree = app_commands.CommandTree(self)
+
+    async def setup_hook(self):
+        self.add_view(TicketPanelView())
+        self.add_view(CloseTicketView())
+        guild = discord.Object(id=GUILD_ID)
+        self.tree.copy_global_to(guild=guild)
+        await self.tree.sync(guild=guild)
 
 
-async def create_ticket(interaction: discord.Interaction, ticket_type: str, prefix: str):
+client = TicketClient()
+
+
+class CloseTicketView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="إغلاق التذكرة",
+        style=discord.ButtonStyle.danger,
+        custom_id="eaf_close_ticket",
+    )
+    async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message("جاري إغلاق التذكرة...", ephemeral=True)
+        if isinstance(interaction.channel, discord.TextChannel):
+            await interaction.channel.delete(reason=f"Closed by {interaction.user}")
+
+
+async def create_ticket_channel(interaction: discord.Interaction, ticket_type: str):
     guild = interaction.guild
     if guild is None:
+        await interaction.response.send_message("هذا الأمر يعمل داخل السيرفر فقط.", ephemeral=True)
         return
 
     category = guild.get_channel(TICKET_CATEGORY_ID)
     if not isinstance(category, discord.CategoryChannel):
-        await interaction.response.send_message(
-            "تعذر العثور على كاتيجوري التكتات. تأكد من الـ Category ID وصلاحيات البوت.",
-            ephemeral=True,
-        )
+        await interaction.response.send_message("لم يتم العثور على كاتيجوري التذاكر.", ephemeral=True)
         return
-
-    channel_name = safe_channel_name(prefix, interaction.user.name)
-    for ch in category.text_channels:
-        if ch.name == channel_name:
-            await interaction.response.send_message(
-                f"لديك تكت مفتوح بالفعل هنا: {ch.mention}",
-                ephemeral=True,
-            )
-            return
 
     overwrites = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
         interaction.user: discord.PermissionOverwrite(
-            view_channel=True,
-            send_messages=True,
-            read_message_history=True,
-            attach_files=True,
+            view_channel=True, send_messages=True, read_message_history=True
         ),
         guild.me: discord.PermissionOverwrite(
-            view_channel=True,
-            send_messages=True,
-            manage_channels=True,
-            read_message_history=True,
+            view_channel=True, send_messages=True, manage_channels=True
         ),
     }
 
-    role_mentions = []
     for role_id in STAFF_ROLE_IDS:
         role = guild.get_role(role_id)
-        if role is not None:
+        if role:
             overwrites[role] = discord.PermissionOverwrite(
-                view_channel=True,
-                send_messages=True,
-                read_message_history=True,
-                attach_files=True,
+                view_channel=True, send_messages=True, read_message_history=True
             )
-            role_mentions.append(role.mention)
 
-    try:
-        ticket_channel = await guild.create_text_channel(
-            name=channel_name,
-            category=category,
-            overwrites=overwrites,
-            reason=f"Ticket opened by {interaction.user} ({ticket_type})",
-        )
-    except discord.Forbidden:
-        await interaction.response.send_message(
-            "البوت لا يملك صلاحية Manage Channels لإنشاء التكت.",
-            ephemeral=True,
-        )
-        return
+    safe_name = f"{ticket_type}-{interaction.user.name}".lower().replace(" ", "-")[:90]
+    channel = await guild.create_text_channel(
+        name=safe_name,
+        category=category,
+        overwrites=overwrites,
+        topic=f"Ticket by {interaction.user} ({interaction.user.id}) | Type: {ticket_type}",
+    )
 
     embed = discord.Embed(
-        title=f"تذكرة جديدة • {ticket_type}",
-        description=(
-            f"أهلاً {interaction.user.mention}!\n"
-            f"تم فتح التكت الخاص بك بنجاح. برجاء كتابة التفاصيل وانتظار رد القيادة.\n\n"
-            f"**ملاحظة:** هذه القناة سرية ولا يراها إلا أنت والإدارة المسؤولة فقط."
-        ),
-        color=discord.Color.dark_green(),
+        title=f"تذكرة جديدة — {ticket_type}",
+        description=f"مرحباً {interaction.user.mention}، اكتب تفاصيل طلبك هنا وسيتم الرد عليك من القيادة.",
+        color=discord.Color.dark_gold(),
     )
-    embed.set_footer(text="EAF Clan • Ticket System")
+    await channel.send(content=interaction.user.mention, embed=embed, view=CloseTicketView())
+    await interaction.response.send_message(f"تم إنشاء التذكرة: {channel.mention}", ephemeral=True)
 
-    mentions = " ".join([interaction.user.mention] + role_mentions)
-    await ticket_channel.send(content=mentions, embed=embed, view=CloseTicketView())
 
-    await interaction.response.send
+class TicketPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="تقديم للانضمام",
+        style=discord.ButtonStyle.success,
+        custom_id="eaf_ticket_apply",
+    )
+    async def apply_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "apply")
+
+    @discord.ui.button(
+        label="بلاغ",
+        style=discord.ButtonStyle.danger,
+        custom_id="eaf_ticket_report",
+    )
+    async def report_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "report")
+
+    @discord.ui.button(
+        label="دعم فني",
+        style=discord.ButtonStyle.primary,
+        custom_id="eaf_ticket_support",
+    )
+    async def support_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await create_ticket_channel(interaction, "support")
+
+
+@client.tree.command(name="setup_tickets", description="نشر لوحة التذاكر الخاصة بسيرفر حركات 2")
+@app_commands.default_permissions(administrator=True)
+async def setup_tickets(interaction: discord.Interaction):
+    embed = discord.Embed(
+        title="نظام التذاكر — Harekat 2",
+        description="اختر نوع التذكرة المناسب من الأزرار بالأسفل لفتح روم خاص.",
+        color=discord.Color.gold(),
+    )
+    await interaction.response.send_message(embed=embed, view=TicketPanelView())
+
+
+@client.event
+async def on_ready():
+    print(f"Online as {client.user} | Ticket system synced to {GUILD_ID}", flush=True)
+
+
+if __name__ == "__main__":
+    if not TOKEN:
+        raise RuntimeError("DISCORD_TOKEN is missing")
+    client.run(TOKEN)
